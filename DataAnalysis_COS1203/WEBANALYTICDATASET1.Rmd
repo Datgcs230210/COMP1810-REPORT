@@ -1,0 +1,280 @@
+---
+title: "web_analytics_report"
+author: "quocdat"
+date: "2025-07-24"
+output:
+  html_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## R Markdown
+
+# A. Produce a comparative analysis of the sources of traffic to the website, what are the top three and the revenue each year show this in **a table and chart**.  
+
+```{r data-cleaning, message=FALSE, warning=FALSE}
+# Load thư viện
+library(tidyverse)
+library(lubridate)
+
+# Đọc dữ liệu
+raw_data <- read_csv2("Web Analytic_Dataset_before.csv")
+
+# Đổi tên cột
+cleaned_data <- raw_data %>%
+  rename(
+    Source_Medium = `Source / Medium`,
+    Year = Year,
+    Month = `Month of the year`,
+    Users = Users,
+    New_Users = `New Users`,
+    Sessions = Sessions,
+    Bounce_Rate = `Bounce Rate`,
+    Pageviews = Pageviews,
+    Avg_Session_Duration = `Avg. Session Duration`,
+    Conversion_Rate_Percent = `Conversion Rate (%)`,
+    Transactions = Transactions,
+    Revenue = Revenue,
+    Quantity_Sold = `Quantity Sold`
+  ) %>%
+  
+  # Làm sạch dữ liệu số
+  mutate(across(c(Users, New_Users, Sessions, Pageviews,
+                  Conversion_Rate_Percent, Transactions,
+                  Revenue, Quantity_Sold),
+                ~ as.numeric(gsub(",", "", .)))) %>%
+  
+  # Làm sạch dữ liệu phần trăm
+  mutate(Bounce_Rate = as.numeric(gsub("%", "", Bounce_Rate)) / 100) %>%
+  
+  # Chuyển thời gian sang giây
+  mutate(Avg_Session_Duration = period_to_seconds(hms(Avg_Session_Duration))) %>%
+  
+  # Tạo cột YearMonth
+  mutate(YearMonth = make_date(Year, Month, 1)) %>%
+   
+   # Loại bỏ dòng có NA
+  filter(across(everything(), ~ !is.na(.)))
+
+# Hiển thị dữ liệu đã xử lý
+head(cleaned_data)
+```
+
+```{r task-a, message=FALSE, warning=FALSE}
+library(tidyverse)
+library(lubridate)
+library(knitr)
+library(ggplot2)
+library(scales)
+
+# Load cleaned dataset
+data <- read_csv("Web_Analytic_Dataset_cleaned.csv")
+
+# Đảm bảo cột tên đúng chuẩn
+data <- data %>%
+  rename(Source_Medium = Source__Medium)
+
+# Nếu có cột Device.Category thì đổi tên
+if ("Device.Category" %in% names(data)) {
+  data <- data %>% rename(Device = `Device.Category`)
+}
+
+# Tạo cột year nếu chưa có
+if (!"year" %in% names(data)) {
+  data$year <- data$Year
+}
+
+# Tổng doanh thu theo nguồn và năm
+source_revenue <- data %>%
+  group_by(Source_Medium, year) %>%
+  summarise(total_revenue = sum(Revenue, na.rm = TRUE), .groups = "drop") %>%
+  arrange(year, desc(total_revenue))
+
+# Lấy top 3 nguồn theo doanh thu mỗi năm
+top3_sources <- source_revenue %>%
+  group_by(year) %>%
+  slice_max(order_by = total_revenue, n = 3)
+
+# Hiển thị bảng
+kable(top3_sources, caption = "Top 3 Traffic Sources by Revenue Per Year")
+
+# Vẽ biểu đồ
+ggplot(top3_sources, aes(x = reorder(Source_Medium, -total_revenue), 
+                         y = total_revenue, fill = as.factor(year))) +
+  geom_bar(stat = "identity", position = "dodge") +
+  geom_text(aes(label = comma(total_revenue)), 
+            position = position_dodge(width = 1), 
+            vjust = -0.3, size = 3.5) +
+  facet_wrap(~ year, scales = "free") +
+  labs(title = "Top 3 Traffic Sources by Revenue Per Year",
+       x = "Traffic Source", y = "Total Revenue", fill = "Year") +
+  scale_y_continuous(labels = comma_format(accuracy = 1)) +
+  theme_minimal()
+
+
+```
+
+# **C.Produce an analysis to show the relationship between Bounce rate, Conversion, Transaction, and Revenue. Comments on your findings in terms of how each of the three relates to each other.**
+
+```{r setup, message=FALSE, warning=FALSE}
+# Install and load required packages
+packages <- c("tidyverse", "corrplot")
+installed <- packages %in% rownames(installed.packages())
+if (any(!installed)) install.packages(packages[!installed])
+lapply(packages, library, character.only = TRUE)
+
+```
+
+```{r load-data, message=FALSE}
+# Load dataset
+data <- read.csv("Web_Analytic_Dataset_cleaned.csv")
+
+# Convert date column to Date format
+data$year <- data$Year
+
+# Clean column names
+if ("Source/Medium" %in% names(data)) {
+  data <- data %>% rename(Source_Medium = `Source/Medium`)
+}
+if ("Device.Category" %in% names(data)) {
+  data <- data %>% rename(Device = `Device.Category`)
+}
+
+
+```
+
+```{r correlation-analysis, message=FALSE}
+
+library(corrplot)
+# Convert and clean numeric data
+numeric_data <- data %>%
+  select(Bounce_Rate, Conversion_Rate_Percent, Transactions, Revenue) %>%
+  mutate(across(everything(), ~ as.numeric(gsub("[^0-9\\.]", "", as.character(.))))) %>%
+  drop_na()
+
+# Compute correlation matrix
+cor_matrix <- cor(numeric_data)
+
+# Adjusted heat-map plot
+corrplot(cor_matrix,
+         method = "color",
+         col = colorRampPalette(c("darkred", "white", "darkgreen"))(200),
+         addCoef.col = "black",
+         number.cex = 0.7,
+         tl.cex = 0.8,
+         tl.col = "black",
+         tl.srt = 90,
+         mar = c(1, 1, 2, 2),
+         cl.pos = "r",
+         cl.cex = 0.7,
+         cl.ratio = 0.2,
+         title = "Correlation Heatmap")
+
+
+
+
+```
+
+thieu scatterplot cho tung cap so
+
+```{r task-c-scatterplots, message=FALSE, warning=FALSE}
+library(ggplot2)
+
+# Lấy danh sách tất cả cặp biến trong numeric_data
+var_names <- colnames(numeric_data)
+combo_list <- combn(var_names, 2, simplify = FALSE)
+
+# Vẽ và lưu từng biểu đồ scatterplot
+for (pair in combo_list) {
+  p <- ggplot(numeric_data, aes_string(x = pair[1], y = pair[2])) +
+    geom_point(color = "blue", alpha = 0.6) +
+    geom_smooth(method = "lm", se = FALSE, color = "darkred") +
+    labs(title = paste(pair[1], "vs", pair[2]),
+         x = pair[1], y = pair[2]) +
+    theme_minimal()
+  
+  # Hiển thị hoặc lưu ảnh
+  print(p)  # Xem trực tiếp trong RStudio
+  
+  # Tùy chọn: lưu ra file ảnh PNG
+  ggsave(filename = paste0(pair[1], "_vs_", pair[2], ".png"), plot = p, width = 6, height = 4)
+}
+
+
+
+
+```
+
+## B.Produce a comparative analysis of the devices used by customers or visitors to access the site and the conversion for each device for each year and month, show this in a table and chart.  
+
+```{r users-by-device, fig.width=10, fig.height=6}
+library(tidyverse)
+
+# Load data
+data <- read.csv("Web_Analytic_Dataset_cleaned.csv")
+
+# Rename column for clarity
+colnames(data)[1] <- "Device"
+
+# Summarize Users and New Users by Device
+user_summary <- data %>%
+  group_by(Device) %>%
+  summarise(
+    Total_Users = sum(Users, na.rm = TRUE),
+    Total_New_Users = sum(New_Users, na.rm = TRUE)
+  ) %>%
+  arrange(desc(Total_Users))
+
+# Show table
+user_summary
+
+user_summary_long <- user_summary %>%
+  pivot_longer(cols = c(Total_Users, Total_New_Users), names_to = "User_Type", values_to = "Count")
+
+ggplot(user_summary_long, aes(x = reorder(Device, -Count), y = Count, fill = User_Type)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  labs(title = "Users vs New Users by Device", x = "Device", y = "Count") +
+  theme_minimal(base_size = ) +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1))
+```
+
+```{r task-b-conversion-rate, message=FALSE, warning=FALSE}
+library(dplyr)
+library(ggplot2)
+
+# Làm sạch dữ liệu và tạo biến YearMonth
+data_clean <- data %>%
+  filter(!is.na(Conversion_Rate_Percent)) %>%
+  mutate(YearMonth = paste(Year, sprintf("%02d", Month_of_the_year), sep = "-"))
+
+# Vẽ biểu đồ cột theo Device và YearMonth
+plot <- ggplot(data_clean, aes(x = YearMonth, y = Conversion_Rate_Percent, fill = Source_Medium)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  labs(title = "Conversion Rate by Device and Year-Month",
+       x = "Year-Month",
+       y = "Conversion Rate (%)") +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(angle = 90, vjust = 0.5),
+    plot.title = element_text(size = 12)
+  ) +
+  coord_cartesian(ylim = c(0, ))
+
+# Hiển thị biểu đồ
+print(plot)
+
+# Tạo bảng tóm tắt: Tỷ lệ chuyển đổi trung bình theo thiết bị
+conversion_table <- data_clean %>%
+  group_by(Source_Medium) %>%
+  summarise(Average_Conversion_Rate = round(mean(Conversion_Rate_Percent, na.rm = TRUE), 2)) %>%
+  arrange(desc(Average_Conversion_Rate))
+
+# Hiển thị bảng
+print(conversion_table)
+
+
+
+```

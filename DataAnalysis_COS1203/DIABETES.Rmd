@@ -1,0 +1,165 @@
+---
+title: "diabetes"
+author: "quocdat"
+date: "2025-08-07"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+TASK 2
+
+# D.
+
+```{r load-data}
+library(tidyverse)
+diabetes <- read.csv("diabetes.csv")
+```
+
+```{r spaced-columns-table, message=FALSE, warning=FALSE}
+library(dplyr)
+library(tidyr)
+library(gt)
+
+# Compute descriptive statistics with missing values handled
+summary_stats_spaced_cols <- diabetes %>%
+  summarise(across(everything(), list(
+    Mean = ~mean(., na.rm = TRUE),
+    Median = ~median(., na.rm = TRUE),
+    SD = ~sd(., na.rm = TRUE),
+    Var = ~var(., na.rm = TRUE)
+  ), .names = "{.col}_{.fn}")) %>%
+  pivot_longer(cols = everything(),
+               names_to = c("Variable", "Stat"),
+               names_sep = "_") %>%
+  pivot_wider(names_from = Stat, values_from = value)
+
+# Display table with increased column spacing
+summary_stats_spaced_cols %>%
+  gt() %>%
+  fmt_number(columns = c(Mean, Median, SD, Var), decimals = 1) %>%
+  cols_label(
+    Mean = "Mean",
+    Median = "Median",
+    SD = "SD",
+    Var = "Variance"
+  ) %>%
+  cols_width(
+    Variable ~ px(120),
+    Mean ~ px(80),
+    Median ~ px(80),
+    SD ~ px(80),
+    Var ~ px(80)
+  ) %>%
+  tab_options(
+    table.font.size = "small",
+    data_row.padding = px(10),
+    column_labels.font.size = "small"
+  )
+
+
+```
+
+```{r histograms-cleaned-fixed, fig.width=8, fig.height=6}
+library(ggplot2)
+
+# Loại bỏ cột toàn NA nếu có
+diabetes_clean <- diabetes_clean[, colSums(is.na(diabetes_clean)) < nrow(diabetes_clean)]
+
+# Vẽ histogram cho từng cột với binwidth tự động
+for (col in names(diabetes_clean)) {
+  # Tính binwidth dựa trên khoảng giá trị
+  range_val <- range(diabetes_clean[[col]], na.rm = TRUE)
+  binwidth <- (range_val[2] - range_val[1]) / 30  # khoảng 30 cột
+
+  p <- ggplot(diabetes_clean, aes_string(x = col)) +
+    geom_histogram(binwidth = binwidth, fill = "lightgreen", color = "darkgreen") +
+    ggtitle(paste("Histogram of", col)) +
+    xlab(col) +
+    ylab("Frequency") +
+    theme_minimal(base_size = 14) +
+    theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+
+  print(p)
+}
+```
+
+## E.
+
+```{r identify-errors}
+cols_with_errors <- c("Glucose", "BloodPressure", "SkinThickness", "Insulin", "BMI")
+sapply(diabetes[cols_with_errors], function(x) sum(x == 0))
+```
+
+Kết quả cho thấy có nhiều giá trị 0 không hợp lý:
+
+-   `Glucose`: 5 giá trị bằng 0
+
+-   `BloodPressure`: 35
+
+-   `SkinThickness`: 227
+
+-   `Insulin`: 374
+
+-   `BMI`: 11
+
+Phương pháp xử lý: thay thế các giá trị 0 bằng `NA`, sau đó điền giá trị thiếu bằng **median** (trung vị) để giảm ảnh hưởng của ngoại lệ.
+
+```{r cleaning}
+diabetes[cols_with_errors] <- diabetes[cols_with_errors] %>%
+  mutate(across(everything(), ~na_if(., 0)))
+
+diabetes_clean <- diabetes %>%
+  mutate(across(all_of(cols_with_errors), ~ifelse(is.na(.), median(., na.rm = TRUE), .)))
+
+
+```
+
+**Thay thế các giá trị 0 bằng** `NA`:
+
+-   `na_if(., 0)` biến mọi giá trị 0 thành `NA` trong các cột đã chọn.
+
+-   Dùng `mutate()` để thay thế các giá trị `NA` bằng **median** (trung vị) của từng cột.
+
+<!-- -->
+
+-   `median(., na.rm = TRUE)` giúp giảm ảnh hưởng của ngoại lệ so với mean.
+
+Dataset đã được làm sạch (đã thay thế các giá trị 0 bằng median).
+
+```{r all-histograms-fixed, fig.width=8, fig.height=6, message=FALSE, warning=FALSE}
+library(ggplot2)
+
+# Danh sách các cột số liệu (trừ Outcome nếu không cần vẽ)
+columns <- names(diabetes_clean)[names(diabetes_clean) != "Outcome"]
+
+# Thiết lập binwidth phù hợp cho từng cột
+binwidths <- list(
+  Pregnancies = 1,
+  Glucose = 5,
+  BloodPressure = 5,
+  SkinThickness = 5,
+  Insulin = 30,
+  BMI = 2,
+  DiabetesPedigreeFunction = 0.05,
+  Age = 5
+)
+# Vẽ từng biểu đồ
+for (col in columns) {
+  p <- ggplot(diabetes_clean, aes_string(x = col)) +
+    geom_histogram(binwidth = binwidths[[col]], fill = "lightgreen", color = "darkgreen") +
+    ggtitle(paste("Histogram of", col, "(After Cleaning)")) +
+    xlab(col) +
+    ylab("Count") +
+    theme_minimal(base_size = 14) +
+    theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+  
+  print(p)
+}
+
+
+
+
+```
